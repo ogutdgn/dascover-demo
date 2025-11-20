@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Upload, FileText, Sparkles, Copy, Check, Settings, RotateCcw, ChevronDown, ChevronUp, Loader2, Download, Paperclip, X, Building2, Briefcase } from 'lucide-react'
+import { Upload, FileText, Sparkles, Copy, Check, Settings, RotateCcw, ChevronDown, ChevronUp, Loader2, Download, Building2, Briefcase, Save, Edit3 } from 'lucide-react'
 import Navbar from './components/Navbar'
 import { toast } from 'react-toastify'
 import jsPDF from 'jspdf'
@@ -26,8 +26,6 @@ export default function Home() {
   const [companyName, setCompanyName] = useState('')
   const [positionTitle, setPositionTitle] = useState('')
   const [jobDescription, setJobDescription] = useState('')
-  const [extraNotes, setExtraNotes] = useState('')
-  const [extraFile, setExtraFile] = useState<File | null>(null)
   const [coverLetter, setCoverLetter] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -36,6 +34,8 @@ export default function Home() {
   const [showPrompt, setShowPrompt] = useState(false)
   const [copied, setCopied] = useState(false)
   const [promptHasChanges, setPromptHasChanges] = useState(false)
+  const [isEditing, setIsEditing] = useState(false)
+  const [isSaved, setIsSaved] = useState(false)
 
   // Load saved data from sessionStorage on mount
   useEffect(() => {
@@ -53,7 +53,6 @@ export default function Home() {
         setCompanyName(data.companyName || '')
         setPositionTitle(data.positionTitle || '')
         setJobDescription(data.jobDescription || '')
-        setExtraNotes(data.extraNotes || '')
         setCoverLetter(data.coverLetter || '')
         setLoading(data.loading || false)
       } catch (e) {
@@ -77,23 +76,6 @@ export default function Home() {
         console.error('Failed to restore resume file:', e)
       }
     }
-
-    // Restore extra file
-    const extraFileData = sessionStorage.getItem('extraFile')
-    if (extraFileData) {
-      try {
-        const fileData = JSON.parse(extraFileData)
-        // Convert base64 back to File
-        fetch(fileData.content)
-          .then(res => res.blob())
-          .then(blob => {
-            const file = new File([blob], fileData.name, { type: fileData.type })
-            setExtraFile(file)
-          })
-      } catch (e) {
-        console.error('Failed to restore extra file:', e)
-      }
-    }
   }, [])
 
   // Save form data to sessionStorage whenever it changes
@@ -102,12 +84,11 @@ export default function Home() {
       companyName,
       positionTitle,
       jobDescription,
-      extraNotes,
       coverLetter,
       loading
     }
     sessionStorage.setItem('coverLetterFormData', JSON.stringify(formData))
-  }, [companyName, positionTitle, jobDescription, extraNotes, coverLetter, loading])
+  }, [companyName, positionTitle, jobDescription, coverLetter, loading])
 
   // Track prompt changes
   useEffect(() => {
@@ -159,30 +140,6 @@ export default function Home() {
     sessionStorage.removeItem('resumeFile')
   }
 
-  const handleExtraFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0]
-      setExtraFile(file)
-      
-      // Save file to sessionStorage
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        const fileData = {
-          name: file.name,
-          type: file.type,
-          content: event.target?.result as string
-        }
-        sessionStorage.setItem('extraFile', JSON.stringify(fileData))
-      }
-      reader.readAsDataURL(file)
-    }
-  }
-
-  const handleRemoveExtraFile = () => {
-    setExtraFile(null)
-    sessionStorage.removeItem('extraFile')
-  }
-
   // Extract company name from job description
   const extractCompanyName = (text: string): string => {
     const companyMatch = text.match(/(?:at|@|for)\s+([A-Z][A-Za-z\s&.]+?)(?:\s|,|\.|\n|$)/i)
@@ -206,9 +163,25 @@ export default function Home() {
     const letters = existingLetters ? JSON.parse(existingLetters) : []
     letters.unshift(coverLetterEntry)
     localStorage.setItem('coverLetters', JSON.stringify(letters))
+    
+    setIsSaved(true)
+    toast.success('Cover letter saved to history!', {
+      theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+    })
+  }
+
+  const handleSaveCoverLetter = () => {
+    if (coverLetter && companyName) {
+      saveCoverLetterToHistory(coverLetter, companyName)
+    }
   }
 
   const handleDownloadPDF = () => {
+    // Auto-save to history when downloading
+    if (!isSaved && coverLetter && companyName) {
+      saveCoverLetterToHistory(coverLetter, companyName)
+    }
+    
     const profileData = localStorage.getItem('userProfile')
     const profile = profileData ? JSON.parse(profileData) : null
     
@@ -322,14 +295,6 @@ export default function Home() {
       formData.append('jobDescription', jobDescription)
       formData.append('customPrompt', customPrompt)
       
-      if (extraNotes.trim()) {
-        formData.append('extraNotes', extraNotes)
-      }
-
-      if (extraFile) {
-        formData.append('extraFile', extraFile)
-      }
-      
       if (profile) {
         formData.append('profileData', JSON.stringify(profile))
       }
@@ -346,9 +311,8 @@ export default function Home() {
       }
 
       setCoverLetter(data.coverLetter)
-      
-      // Save to history
-      saveCoverLetterToHistory(data.coverLetter, companyName)
+      setIsEditing(false)
+      setIsSaved(false)
     } catch (err: any) {
       setError(err.message || 'Something went wrong')
     } finally {
@@ -385,14 +349,14 @@ export default function Home() {
               </div>
 
               <div className="space-y-6">
-              {/* Resume Upload */}
-              <div>
-                <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-                  <Upload size={18} />
-                  Upload Resume
-                </label>
-                {resume ? (
-                  <div className="flex items-center gap-3 p-4 bg-green-50 dark:bg-green-900/20 border-2 border-green-200 dark:border-green-800 rounded-lg">
+                {/* Resume Upload */}
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+                    <Upload size={18} />
+                    Upload Resume
+                  </label>
+                  {resume ? (
+                    <div className="flex items-center gap-3 p-4 bg-green-50 dark:bg-green-900/20 border-2 border-green-200 dark:border-green-800 rounded-lg">
                     <FileText size={20} className="text-green-600 dark:text-green-400 flex-shrink-0" />
                     <span className="flex-1 text-sm font-medium text-green-700 dark:text-green-300 truncate">
                       {resume.name}
@@ -415,21 +379,21 @@ export default function Home() {
                         className="hidden"
                       />
                     </label>
-                  </div>
-                ) : (
-                  <div className="relative">
+                    </div>
+                  ) : (
+                    <div className="relative">
                     <input
                       type="file"
                       accept=".pdf,.doc,.docx"
                       onChange={handleFileChange}
                       className="block w-full text-sm text-gray-600 dark:text-gray-400 file:mr-4 file:py-3 file:px-6 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 file:cursor-pointer cursor-pointer border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-4 bg-gray-50 dark:bg-gray-700 transition-colors"
                     />
-                  </div>
-                )}
-              </div>
+                    </div>
+                  )}
+                </div>
 
-              {/* Company Name */}
-              <div>
+                {/* Company Name */}
+                <div>
                 <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
                   <Building2 size={18} />
                   Company Name
@@ -441,10 +405,10 @@ export default function Home() {
                   placeholder="Enter company name..."
                   className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-colors"
                 />
-              </div>
+                </div>
 
-              {/* Position Title */}
-              <div>
+                {/* Position Title */}
+                <div>
                 <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
                   <Briefcase size={18} />
                   Position Title
@@ -456,10 +420,10 @@ export default function Home() {
                   placeholder="Enter position title..."
                   className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-colors"
                 />
-              </div>
+                </div>
 
-              {/* Job Description */}
-              <div>
+                {/* Job Description */}
+                <div>
                 <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
                   <FileText size={18} />
                   Job Description
@@ -471,55 +435,10 @@ export default function Home() {
                   rows={8}
                   className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-colors resize-none"
                 />
-              </div>
-
-              {/* Extra Notes (Optional) */}
-              <div>
-                <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-                  <FileText size={18} />
-                  Extra Notes <span className="text-xs text-gray-500 dark:text-gray-400 font-normal">(Optional)</span>
-                </label>
-                <textarea
-                  value={extraNotes}
-                  onChange={(e) => setExtraNotes(e.target.value)}
-                  placeholder="Add any additional context or specific points you want the AI to consider..."
-                  rows={4}
-                  className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-colors resize-none"
-                />
-                
-                {/* Extra File Upload */}
-                <div className="mt-3">
-                  {extraFile ? (
-                    <div className="flex items-center gap-3 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-                      <Paperclip size={18} className="text-blue-600 dark:text-blue-400 flex-shrink-0" />
-                      <span className="flex-1 text-sm font-medium text-blue-700 dark:text-blue-300 truncate">
-                        {extraFile.name}
-                      </span>
-                      <button
-                        onClick={handleRemoveExtraFile}
-                        className="p-1 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
-                        title="Remove file"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ) : (
-                    <label className="flex items-center gap-2 px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors cursor-pointer text-sm font-medium border border-gray-300 dark:border-gray-600">
-                      <Paperclip size={16} />
-                      Attach Extra File (PDF/Word)
-                      <input
-                        type="file"
-                        accept=".pdf,.doc,.docx"
-                        onChange={handleExtraFileChange}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
                 </div>
-              </div>
 
-              {/* Custom Prompt Section */}
-              <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+                {/* Custom Prompt Section */}
+                <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setShowPrompt(!showPrompt)}
                   className="w-full flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-750 transition-colors"
@@ -556,16 +475,16 @@ export default function Home() {
                         Reset
                       </button>
                     </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Error Message */}
+                {error && (
+                  <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+                    <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
                   </div>
                 )}
-              </div>
-
-              {/* Error Message */}
-              {error && (
-                <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-                  <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-                </div>
-              )}
               </div>
             </div>
           </div>
@@ -614,7 +533,22 @@ export default function Home() {
                   <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
                     Your Cover Letter
                   </h2>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      onClick={() => setIsEditing(!isEditing)}
+                      className="flex items-center gap-2 px-4 py-2 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-lg hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors text-sm font-medium"
+                    >
+                      <Edit3 size={16} />
+                      {isEditing ? 'Preview' : 'Edit'}
+                    </button>
+                    <button
+                      onClick={handleSaveCoverLetter}
+                      disabled={isSaved}
+                      className="flex items-center gap-2 px-4 py-2 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 rounded-lg hover:bg-purple-200 dark:hover:bg-purple-900/50 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Save size={16} />
+                      {isSaved ? 'Saved' : 'Save'}
+                    </button>
                     <button
                       onClick={handleCopy}
                       className="flex items-center gap-2 px-4 py-2 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 rounded-lg hover:bg-indigo-200 dark:hover:bg-indigo-900/50 transition-colors text-sm font-medium"
@@ -640,10 +574,18 @@ export default function Home() {
                     </button>
                   </div>
                 </div>
-                <div className="prose prose-sm dark:prose-invert max-w-none bg-white dark:bg-gray-800 p-6 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <pre className="whitespace-pre-wrap text-gray-800 dark:text-gray-200 font-sans text-sm leading-relaxed">
-                    {coverLetter}
-                  </pre>
+                <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
+                  {isEditing ? (
+                    <textarea
+                      value={coverLetter}
+                      onChange={(e) => setCoverLetter(e.target.value)}
+                      className="w-full h-[500px] p-6 bg-transparent text-gray-800 dark:text-gray-200 font-sans text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded-lg resize-none"
+                    />
+                  ) : (
+                    <pre className="whitespace-pre-wrap text-gray-800 dark:text-gray-200 font-sans text-sm leading-relaxed p-6">
+                      {coverLetter}
+                    </pre>
+                  )}
                 </div>
               </div>
             ) : (
