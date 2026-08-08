@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import OpenAI from 'openai'
+import { extractText, truncate, UnsupportedFileError } from './extractText'
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-})
+// Constructed per-request rather than at module scope, so `next build` does not
+// require OPENAI_API_KEY to be present.
+function getOpenAI() {
+  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -23,7 +26,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Read resume file content
-    const resumeText = await resume.text()
+    const resumeText = await extractText(resume)
 
     // Parse profile data if available
     let profileInfo = ''
@@ -63,12 +66,12 @@ IMPORTANT:
     let extraNotesSection = ''
     if (extraNotes) {
       extraNotesSection = `\n\nEXTRA NOTES/CONTEXT:
-${extraNotes}`
+${truncate(extraNotes, 10_000)}`
     }
 
     // Add extra file content if provided
     if (extraFile) {
-      const extraFileText = await extraFile.text()
+      const extraFileText = await extractText(extraFile)
       extraNotesSection += `\n\nEXTRA FILE CONTENT (${extraFile.name}):
 ${extraFileText}`
     }
@@ -81,7 +84,7 @@ RESUME:
 ${resumeText}
 
 JOB DESCRIPTION:
-${jobDescription}${profileInfo}${extraNotesSection}
+${truncate(jobDescription, 20_000)}${profileInfo}${extraNotesSection}
 
 Generate a professional cover letter that highlights how the candidate's skills and experience align with this position. 
 
@@ -94,7 +97,7 @@ FORMATTING REQUIREMENTS:
 - Do not use any placeholder text in brackets`
 
     // Call OpenAI API
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: 'gpt-4o-mini',
       messages: [
         { role: 'system', content: systemPrompt },
@@ -113,6 +116,18 @@ FORMATTING REQUIREMENTS:
     return NextResponse.json({ coverLetter })
   } catch (error: any) {
     console.error('Error generating cover letter:', error)
+
+    if (error instanceof UnsupportedFileError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+
+    if (error?.status === 429) {
+      return NextResponse.json(
+        { error: 'The service is busy right now. Please try again in a moment.' },
+        { status: 429 }
+      )
+    }
+
     return NextResponse.json(
       { error: error.message || 'Failed to generate cover letter' },
       { status: 500 }
